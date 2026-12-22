@@ -2,7 +2,7 @@
 
 Amber is an Omarchy shell plugin that automatically warms your display color temperature from sunrise to sunset using `hyprsunset`. Inspired by f.lux, it brings a live 24-hour sunrise/sunset curve, interactive live display preview, quick snooze, and tactile Kelvin controls natively to Hyprland on Omarchy.
 
-![Amber preview](assets/preview.png)
+![Amber preview](preview.png)
 
 ## Features
 
@@ -39,6 +39,18 @@ Copy or link this directory into `~/.config/omarchy/plugins/jishan.amber`, valid
 omarchy plugin validate .
 omarchy plugin enable jishan.amber
 omarchy restart shell
+```
+
+## Remove
+
+```sh
+omarchy plugin remove jishan.amber
+```
+
+If display warmth was active before removing Amber, reset `hyprsunset` to neutral with:
+
+```sh
+hyprctl hyprsunset identity
 ```
 
 ## Notes
