@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "jishan.amber",
+  "name": "Amber",
+  "version": "1.0.0",
+  "author": "Jishan",
+  "license": "MIT",
+  "description": "Automatic sunrise-to-sunset color temperature scheduling for Omarchy and hyprsunset.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Amber",
+    "description": "Automatic day and night display temperature",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
