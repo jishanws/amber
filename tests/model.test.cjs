@@ -40,6 +40,45 @@ test("parses only valid, bounded geocoding results", () => {
   assert.equal(Model.parseGeocodingResults("x".repeat(65537)).valid, false)
 })
 
+test("parses only valid, bounded IP location responses", () => {
+  const response = Model.parseIpLocationResult(JSON.stringify({
+    city: "Sirajganj",
+    region: "Rajshahi Division",
+    country: "Bangladesh",
+    latitude: "24.4556",
+    longitude: "89.7109"
+  }))
+
+  assert.equal(response.valid, true)
+  assert.equal(response.location.label, "Sirajganj, Rajshahi Division, Bangladesh")
+  assert.equal(response.location.latitude, 24.4556)
+  assert.equal(response.location.longitude, 89.7109)
+
+  const partial = Model.parseIpLocationResult(JSON.stringify({
+    city: "",
+    region: "Dhaka",
+    country: "Dhaka",
+    latitude: 23.81,
+    longitude: 90.41
+  }))
+  assert.equal(partial.valid, true)
+  assert.equal(partial.location.label, "Dhaka")
+
+  const markup = Model.parseIpLocationResult(JSON.stringify({
+    city: "<img src=x>",
+    latitude: "23.8",
+    longitude: "90.4"
+  }))
+  assert.equal(markup.valid, true)
+  assert.equal(markup.location.name, "<img src=x>")
+
+  assert.equal(Model.parseIpLocationResult(JSON.stringify({ latitude: 95, longitude: 0 })).valid, false)
+  assert.equal(Model.parseIpLocationResult(JSON.stringify({ latitude: "bad", longitude: 0 })).valid, false)
+  assert.equal(Model.parseIpLocationResult("[]").valid, false)
+  assert.equal(Model.parseIpLocationResult("{").valid, false)
+  assert.equal(Model.parseIpLocationResult("x".repeat(16385)).valid, false)
+})
+
 test("normalizes temperature and fade settings to supported ranges", () => {
   const config = Model.normalizeSettings({
     dayTemperature: 9000,

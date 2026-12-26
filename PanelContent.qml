@@ -29,6 +29,8 @@ Column {
   property string validationMessage: ""
   property string citySearchStatusKey: ""
   property bool searchingCities: false
+  property string locationDetectStatusKey: ""
+  property bool detectingLocation: false
   property var cityResults: []
   property bool applyError: false
 
@@ -47,6 +49,7 @@ Column {
   signal toggleManualCoordinates()
   signal editCityQuery(string text)
   signal searchCities()
+  signal detectLocation()
   signal selectCity(var location)
   signal editLatitude(string text)
   signal editLongitude(string text)
@@ -1051,7 +1054,7 @@ Column {
           TextField {
             id: cityField
             width: parent.width - citySearchBtn.implicitWidth - parent.spacing
-            enabled: !root.searchingCities
+            enabled: !root.searchingCities && !root.detectingLocation
             text: root.cityQueryDraft
             placeholderText: strings.t("settings.cityPlaceholder", "Search city")
             foreground: root.foreground
@@ -1064,7 +1067,7 @@ Column {
             id: citySearchBtn
             height: cityField.height
             text: root.searchingCities ? strings.t("action.searching", "Searching…") : strings.t("action.search", "Search")
-            enabled: !root.searchingCities
+            enabled: !root.searchingCities && !root.detectingLocation
             bordered: true
             focusable: true
             foreground: root.foreground
@@ -1075,14 +1078,21 @@ Column {
         }
 
         Text {
-          visible: root.searchingCities || root.citySearchStatusKey !== ""
+          visible: root.searchingCities || root.detectingLocation ||
+            root.citySearchStatusKey !== "" || root.locationDetectStatusKey !== ""
           width: parent.width
           textFormat: Text.PlainText
           text: root.searchingCities
             ? strings.t("action.searching", "Searching…")
-            : strings.t(root.citySearchStatusKey, root.citySearchStatusKey)
+            : root.detectingLocation
+              ? strings.t("action.detectingLocation", "Detecting…")
+              : root.locationDetectStatusKey !== ""
+                ? strings.t(root.locationDetectStatusKey, root.locationDetectStatusKey)
+                : strings.t(root.citySearchStatusKey, root.citySearchStatusKey)
           color: root.citySearchStatusKey === "settings.cityLookupInvalid" ||
-            root.citySearchStatusKey === "settings.cityLookupFailed"
+            root.citySearchStatusKey === "settings.cityLookupFailed" ||
+            root.locationDetectStatusKey === "settings.detectLocationInvalid" ||
+            root.locationDetectStatusKey === "settings.detectLocationFailed"
             ? Commons.Color.urgent
             : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.7)
           font.family: root.fontFamily
@@ -1162,50 +1172,73 @@ Column {
           }
         }
 
-        // Clean minimal manual coordinates disclosure toggle
+        // Manual coordinates disclosure toggle + on-demand IP location detection
         Item {
-          width: coordToggleRow.implicitWidth
-          height: coordToggleRow.implicitHeight + Style.space(2)
+          width: parent.width
+          height: Math.max(coordToggleRow.implicitHeight + Style.space(2), detectLocationBtn.implicitHeight)
 
-          Row {
-            id: coordToggleRow
-            anchors.bottom: parent.bottom
-            spacing: Style.space(5)
+          Item {
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: coordToggleRow.implicitWidth
+            height: coordToggleRow.implicitHeight + Style.space(2)
 
-            Text {
-              textFormat: Text.PlainText
-              text: root.manualCoordinatesExpanded ? "▾" : "▸"
-              color: coordToggleMouse.containsMouse
-                ? "#fbbf24"
-                : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.45)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
+            Row {
+              id: coordToggleRow
               anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(5)
+
+              Text {
+                textFormat: Text.PlainText
+                text: root.manualCoordinatesExpanded ? "▾" : "▸"
+                color: coordToggleMouse.containsMouse
+                  ? "#fbbf24"
+                  : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.45)
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                anchors.verticalCenter: parent.verticalCenter
+              }
+
+              Text {
+                id: coordToggleLink
+                textFormat: Text.PlainText
+                text: root.manualCoordinatesExpanded
+                  ? strings.t("action.hideCoordinates", "Hide coordinates")
+                  : strings.t("action.enterCoordinates", "Manual coordinates")
+                color: coordToggleMouse.containsMouse
+                  ? "#fbbf24"
+                  : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.58)
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                anchors.verticalCenter: parent.verticalCenter
+
+                Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+              }
             }
 
-            Text {
-              id: coordToggleLink
-              textFormat: Text.PlainText
-              text: root.manualCoordinatesExpanded
-                ? strings.t("action.hideCoordinates", "Hide coordinates")
-                : strings.t("action.enterCoordinates", "Manual coordinates")
-              color: coordToggleMouse.containsMouse
-                ? "#fbbf24"
-                : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.58)
-              font.family: root.fontFamily
-              font.pixelSize: Style.font.caption
-              anchors.verticalCenter: parent.verticalCenter
-
-              Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+            MouseArea {
+              id: coordToggleMouse
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.toggleManualCoordinates()
             }
           }
 
-          MouseArea {
-            id: coordToggleMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: root.toggleManualCoordinates()
+          Button {
+            id: detectLocationBtn
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.detectingLocation
+              ? strings.t("action.detectingLocation", "Detecting…")
+              : strings.t("action.detectLocation", "Detect now")
+            enabled: !root.detectingLocation && !root.searchingCities
+            bordered: true
+            focusable: true
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            fontSize: Style.font.caption
+            onClicked: root.detectLocation()
           }
         }
 

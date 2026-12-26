@@ -25,6 +25,9 @@ Item {
   property string validationMessage: ""
   property string citySearchStatusKey: ""
   property bool searchingCities: false
+  property string locationDetectStatusKey: ""
+  property bool detectingLocation: false
+  property bool _detectFailed: false
   property var cityResults: []
 
   readonly property var config: Model.normalizeSettings(settings)
@@ -50,6 +53,7 @@ Item {
     root.manualCoordinatesExpanded = false
     root.cityResults = []
     root.citySearchStatusKey = ""
+    root.locationDetectStatusKey = ""
     root.loadDrafts()
   }
 
@@ -100,10 +104,11 @@ Item {
       return
     }
 
-    if (geocodeProcess.running) return
+    if (geocodeProcess.running || detectLocationProcess.running) return
     root.searchingCities = true
     root.cityResults = []
     root.citySearchStatusKey = ""
+    root.locationDetectStatusKey = ""
     geocodeProcess.command = [
       "curl", "-fsS", "--proto", "=https", "--connect-timeout", "4", "--max-time", "8",
       "--max-filesize", "65536", "--get", "https://geocoding-api.open-meteo.com/v1/search",
@@ -126,6 +131,29 @@ Item {
     root.citySearchStatusKey = response.results.length > 0 ? "" : "settings.cityNoResults"
   }
 
+  function detectLocation() {
+    if (detectLocationProcess.running || geocodeProcess.running) return
+    root._detectFailed = false
+    root.detectingLocation = true
+    root.cityResults = []
+    root.citySearchStatusKey = ""
+    root.locationDetectStatusKey = ""
+    detectLocationProcess.command = [
+      "curl", "-fsS", "--proto", "=https", "--connect-timeout", "4", "--max-time", "8",
+      "--max-filesize", "16384", "https://get.geojs.io/v1/ip/geo.json"
+    ]
+    detectLocationProcess.running = true
+  }
+
+  function receiveDetectedLocation(raw) {
+    var response = Model.parseIpLocationResult(raw)
+    if (!response.valid || !response.location) {
+      root.locationDetectStatusKey = "settings.detectLocationInvalid"
+      return
+    }
+    root.selectCity(response.location)
+  }
+
   function selectCity(location) {
     if (!location || !Model.isValidLocation(location.latitude, location.longitude)) return
     root.cityQueryDraft = ""
@@ -133,6 +161,7 @@ Item {
     root.longitudeDraft = String(location.longitude)
     root.cityResults = []
     root.citySearchStatusKey = ""
+    root.locationDetectStatusKey = ""
     root.validationMessage = ""
     root.locationExpanded = false
     root.manualCoordinatesExpanded = false
@@ -156,6 +185,7 @@ Item {
     }
 
     root.validationMessage = ""
+    root.locationDetectStatusKey = ""
     var sameLocation = !latitudeEmpty && !longitudeEmpty &&
       root.config.latitude === latitude && root.config.longitude === longitude
     root.locationExpanded = false
@@ -230,6 +260,8 @@ Item {
           validationMessage: root.validationMessage
           citySearchStatusKey: root.citySearchStatusKey
           searchingCities: root.searchingCities
+          locationDetectStatusKey: root.locationDetectStatusKey
+          detectingLocation: root.detectingLocation
           cityResults: root.cityResults
           applyError: root.hostWidget ? root.hostWidget.applyError : false
 
@@ -257,8 +289,10 @@ Item {
             root.cityQueryDraft = text
             root.cityResults = []
             root.citySearchStatusKey = ""
+            root.locationDetectStatusKey = ""
           }
           onSearchCities: root.searchCities()
+          onDetectLocation: root.detectLocation()
           onSelectCity: function(location) { root.selectCity(location) }
           onEditLatitude: function(text) { root.latitudeDraft = text }
           onEditLongitude: function(text) { root.longitudeDraft = text }
@@ -280,6 +314,22 @@ Item {
         root.cityResults = []
         root.citySearchStatusKey = "settings.cityLookupFailed"
         console.warn("Amber: city lookup failed with exit code " + exitCode)
+      }
+    }
+  }
+
+  Process {
+    id: detectLocationProcess
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: if (!root._detectFailed) root.receiveDetectedLocation(text)
+    }
+    onExited: function(exitCode) {
+      root.detectingLocation = false
+      if (exitCode !== 0) {
+        root._detectFailed = true
+        root.locationDetectStatusKey = "settings.detectLocationFailed"
+        console.warn("Amber: IP location detection failed with exit code " + exitCode)
       }
     }
   }

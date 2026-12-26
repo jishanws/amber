@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "jishan.amber",
   "name": "Amber",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Jishan",
   "license": "MIT",
   "description": "Automatic sunrise-to-sunset color temperature scheduling for Omarchy and hyprsunset.",

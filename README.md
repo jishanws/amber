@@ -18,7 +18,7 @@ Amber is an Omarchy shell plugin that automatically warms your display color tem
 
 - Omarchy with shell plugin support.
 - Hyprland and `hyprsunset` (included in Omarchy).
-- `curl` for optional, on-demand city search.
+- `curl` for optional, on-demand city search and location detection.
 
 ## Install
 
@@ -27,9 +27,9 @@ omarchy plugin add https://github.com/jishanws/amber.git --enable
 omarchy bar move jishan.amber --section right
 ```
 
-Click the Amber stone icon in the bar, open **Change** / **Set location**, and search for your city (or enter decimal coordinates manually).
+Click the Amber stone icon in the bar, open **Change** / **Set location**, and click **Detect now**, search for your city, or enter decimal coordinates manually.
 
-City search queries the [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) (GeoNames data, CC BY 4.0) only when you press **Search**. Amber does not geolocate you or run background lookups; selected coordinates are stored locally in `~/.config/omarchy/shell.json` and all sunrise/sunset calculations run offline. Open-Meteo's free API is for non-commercial use; see its [terms](https://open-meteo.com/en/terms) and [licence](https://open-meteo.com/en/licence).
+City search queries the [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api) (GeoNames data, CC BY 4.0) only when you press **Search**, and **Detect now** queries [GeoJS](https://www.geojs.io/) over HTTPS only when you click it. Amber never runs background location lookups; selected coordinates are stored locally in `~/.config/omarchy/shell.json` and all sunrise/sunset calculations run offline. Open-Meteo's free API is for non-commercial use; see its [terms](https://open-meteo.com/en/terms) and [licence](https://open-meteo.com/en/licence).
 
 ### Local development
 

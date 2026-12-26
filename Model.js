@@ -6,6 +6,7 @@ var MIN_TEMPERATURE = 1000
 var MAX_TEMPERATURE = 6500
 var MAX_CITY_QUERY_LENGTH = 100
 var MAX_GEOCODE_RESPONSE_LENGTH = 65536
+var MAX_IP_LOCATION_RESPONSE_LENGTH = 16384
 var MAX_CITY_RESULTS = 5
 
 function finiteNumber(value) {
@@ -111,6 +112,44 @@ function parseGeocodingResults(raw) {
   }
 
   return { valid: true, results: results }
+}
+
+function parseIpLocationResult(raw) {
+  if (typeof raw !== "string" || raw.length > MAX_IP_LOCATION_RESPONSE_LENGTH)
+    return { valid: false, location: null }
+
+  var data
+  try {
+    data = JSON.parse(raw)
+  } catch (e) {
+    return { valid: false, location: null }
+  }
+
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    return { valid: false, location: null }
+
+  var latitude = finiteNumber(data.latitude)
+  var longitude = finiteNumber(data.longitude)
+  if (!isValidLocation(latitude, longitude))
+    return { valid: false, location: null }
+
+  var city = safeText(data.city, MAX_CITY_QUERY_LENGTH)
+  var region = safeText(data.region, 100)
+  var country = safeText(data.country, 100)
+  var labelParts = []
+  if (city) labelParts.push(city)
+  if (region && region !== city) labelParts.push(region)
+  if (country && country !== city && country !== region) labelParts.push(country)
+
+  return {
+    valid: true,
+    location: {
+      name: city || region || country || "",
+      label: safeText(labelParts.join(", "), 160),
+      latitude: latitude,
+      longitude: longitude
+    }
+  }
 }
 
 function degreesToRadians(degrees) {
@@ -459,6 +498,7 @@ if (typeof module !== "undefined") {
     isValidCityQuery: isValidCityQuery,
     isValidLocation: isValidLocation,
     parseGeocodingResults: parseGeocodingResults,
+    parseIpLocationResult: parseIpLocationResult,
     solarEvent: solarEvent,
     solarElevation: solarElevation,
     temperatureAt: temperatureAt,
