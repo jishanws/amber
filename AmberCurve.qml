@@ -46,6 +46,12 @@ Item {
     ? Model.daySummary(activeDate, {
         enabled: true,
         auto: config.auto,
+        scheduleType: config.scheduleType,
+        customStartMinutes: config.customStartMinutes,
+        customEndMinutes: config.customEndMinutes,
+        bedtimeEnabled: config.bedtimeEnabled,
+        bedtimeMinutes: config.bedtimeMinutes,
+        bedtimeTemperature: config.bedtimeTemperature,
         city: config.city,
         latitude: config.latitude,
         longitude: config.longitude,
@@ -58,7 +64,7 @@ Item {
 
   readonly property int displayTemperature: {
     if (!activeSummary) return 0
-    if (isInteractivePreview && !activeSummary.hasLocation && config.auto) {
+    if (isInteractivePreview && !activeSummary.hasSchedule && config.auto) {
       if (samples && samples.length > 0) {
         var idx = Math.max(0, Math.min(samples.length - 1, Math.round((activeMinutes / 1440) * (samples.length - 1))))
         return samples[idx].temperature
@@ -133,8 +139,17 @@ Item {
 
   function formatCountdown(nextEv) {
     if (!nextEv) return ""
-    var key = nextEv.kind === "sunrise" ? "hero.nextSunrise" : "hero.nextSunset"
-    var fallback = nextEv.kind === "sunrise" ? "Sunrise in %1" : "Sunset in %1"
+    var key, fallback
+    if (nextEv.kind === "bedtime") {
+      key = "hero.nextBedtime"
+      fallback = "Bedtime in %1"
+    } else if (config.scheduleType === "custom") {
+      key = nextEv.kind === "sunrise" ? "hero.nextDaylight" : "hero.nextNight"
+      fallback = nextEv.kind === "sunrise" ? "Daylight in %1" : "Night in %1"
+    } else {
+      key = nextEv.kind === "sunrise" ? "hero.nextSunrise" : "hero.nextSunset"
+      fallback = nextEv.kind === "sunrise" ? "Sunrise in %1" : "Sunset in %1"
+    }
     return strings.t(key, fallback).arg(formatDuration(nextEv.minutesUntil))
   }
 
@@ -145,10 +160,17 @@ Item {
       case "snoozed": return strings.t("hero.phaseSnoozed", "Resumes in %1").arg(formatDuration(activeSummary.snoozeMinutes))
       case "locationNeeded": return strings.t("hero.phaseLocationNeeded", "Set a location to enable schedule")
       case "manual": return strings.t("hero.phaseManual", "Manual")
-      case "sunrise": return strings.t("hero.phaseSunrise", "Sunrise")
-      case "sunset": return strings.t("hero.phaseSunset", "Sunset")
+      case "sunrise": return config.scheduleType === "custom"
+        ? strings.t("hero.phaseDay", "Daylight")
+        : strings.t("hero.phaseSunrise", "Sunrise")
+      case "sunset": return config.scheduleType === "custom"
+        ? strings.t("hero.phaseNight", "Night")
+        : strings.t("hero.phaseSunset", "Sunset")
+      case "bedtime": return strings.t("hero.phaseBedtime", "Bedtime")
       case "day": return strings.t("hero.phaseDay", "Daylight")
-      case "night": return strings.t("hero.phaseNight", "Night")
+      case "night": return config.bedtimeEnabled
+        ? strings.t("hero.phaseEvening", "Evening")
+        : strings.t("hero.phaseNight", "Night")
       case "polarDay": return strings.t("hero.phasePolarDay", "Polar day")
       case "polarNight": return strings.t("hero.phasePolarNight", "Polar night")
       default: return ""
@@ -481,6 +503,19 @@ Item {
           ctx.arc(coords[ssIdx].x, coords[ssIdx].y, 3, 0, Math.PI * 2)
           ctx.fillStyle = root.isMuted ? "rgba(200,200,200,0.4)" : "rgba(249, 134, 48, 0.95)"
           ctx.fill()
+        }
+        if (root.config.auto && root.summary && root.summary.bedtimeMinutes !== null) {
+          var btFrac = root.summary.bedtimeMinutes / 1440
+          var btIdx = Math.max(0, Math.min(coords.length - 1, Math.round(btFrac * (coords.length - 1))))
+          ctx.beginPath()
+          ctx.arc(coords[btIdx].x, coords[btIdx].y, 3, 0, Math.PI * 2)
+          ctx.fillStyle = root.isMuted ? "rgba(200,200,200,0.4)" : "rgba(234, 88, 12, 0.95)"
+          ctx.fill()
+          ctx.beginPath()
+          ctx.arc(coords[btIdx].x, coords[btIdx].y, 4.8, 0, Math.PI * 2)
+          ctx.strokeStyle = root.isMuted ? "rgba(200,200,200,0.22)" : "rgba(251, 146, 60, 0.45)"
+          ctx.lineWidth = 1
+          ctx.stroke()
         }
 
         // 6. Active time marker & glowing sun/moon orb

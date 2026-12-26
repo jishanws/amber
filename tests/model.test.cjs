@@ -223,3 +223,69 @@ test("handles active and expired snooze windows", () => {
   assert.equal(afterExpiry.snoozeMinutes, 0)
   assert.ok(afterExpiry.temperature > 0)
 })
+
+test("supports custom fixed-hours schedule without a location", () => {
+  const settings = {
+    enabled: true,
+    auto: true,
+    scheduleType: "custom",
+    customStartMinutes: 21 * 60,
+    customEndMinutes: 7 * 60,
+    dayTemperature: 6500,
+    nightTemperature: 3500,
+    fadeMinutes: 0
+  }
+
+  const midday = new Date(2026, 2, 20, 12, 0)
+  const lateNight = new Date(2026, 2, 20, 23, 0)
+  const earlyMorning = new Date(2026, 2, 20, 5, 0)
+
+  assert.equal(Model.temperatureAt(midday, settings), 6500)
+  assert.equal(Model.temperatureAt(lateNight, settings), 3500)
+  assert.equal(Model.temperatureAt(earlyMorning, settings), 3500)
+
+  const summary = Model.daySummary(midday, settings)
+  assert.equal(summary.hasSchedule, true)
+  assert.equal(summary.hasLocation, false)
+  assert.equal(summary.phase, "day")
+  assert.equal(summary.sunriseMinutes, 7 * 60)
+  assert.equal(summary.sunsetMinutes, 21 * 60)
+  assert.equal(summary.nextEvent.kind, "sunset")
+})
+
+test("supports 3-stage Day -> Evening -> Bedtime schedule with smooth transitions", () => {
+  const settings = {
+    enabled: true,
+    auto: true,
+    scheduleType: "custom",
+    customStartMinutes: 19 * 60,
+    customEndMinutes: 7 * 60,
+    dayTemperature: 6500,
+    nightTemperature: 3800,
+    bedtimeEnabled: true,
+    bedtimeMinutes: 22 * 60 + 30,
+    bedtimeTemperature: 2400,
+    fadeMinutes: 60
+  }
+
+  const afternoon = new Date(2026, 2, 20, 14, 0)
+  const evening = new Date(2026, 2, 20, 20, 30)
+  const bedtimeFade = new Date(2026, 2, 20, 22, 30)
+  const deepBedtime = new Date(2026, 2, 20, 23, 30)
+  const afterMidnight = new Date(2026, 2, 21, 3, 0)
+
+  assert.equal(Model.temperatureAt(afternoon, settings), 6500)
+  assert.equal(Model.temperatureAt(evening, settings), 3800)
+  assert.equal(Model.temperatureAt(bedtimeFade, settings), 3100)
+  assert.equal(Model.temperatureAt(deepBedtime, settings), 2400)
+  assert.equal(Model.temperatureAt(afterMidnight, settings), 2400)
+
+  const eveningSummary = Model.daySummary(evening, settings)
+  assert.equal(eveningSummary.phase, "night")
+  assert.equal(eveningSummary.nextEvent.kind, "bedtime")
+  assert.equal(eveningSummary.bedtimeMinutes, 22 * 60 + 30)
+
+  const bedSummary = Model.daySummary(deepBedtime, settings)
+  assert.equal(bedSummary.phase, "bedtime")
+  assert.equal(bedSummary.nextEvent.kind, "sunrise")
+})

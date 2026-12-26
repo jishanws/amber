@@ -141,7 +141,7 @@ BarWidget {
 
     var target
     if (current.auto) {
-      if (!Model.isValidLocation(current.latitude, current.longitude)) {
+      if (!Model.hasScheduleConfig(current)) {
         root.currentTemperature = 0
         root.statusKey = "status.locationNeeded"
         root.requestFilter(0, true)
@@ -166,6 +166,31 @@ BarWidget {
 
   function togglePanel() {
     if (panelLoader.item) panelLoader.item.toggle()
+  }
+
+  function nudgeTemperature(delta) {
+    var step = Number(delta)
+    if (!isFinite(step) || step === 0) return
+    var base = root.currentTemperature > 0 ? root.currentTemperature : root.config.manualTemperature
+    var next = Math.max(
+      Model.MIN_TEMPERATURE,
+      Math.min(Model.MAX_TEMPERATURE, Math.round((base + step) / 50) * 50)
+    )
+    root.saveSettings({
+      enabled: true,
+      auto: false,
+      snoozeUntil: 0,
+      manualTemperature: next
+    })
+  }
+
+  function snoozeFor(minutes) {
+    var parsed = Number(minutes)
+    var mins = (isFinite(parsed) && parsed > 0) ? Math.max(1, Math.min(1440, Math.round(parsed))) : 60
+    root.saveSettings({
+      enabled: true,
+      snoozeUntil: Date.now() + mins * 60000
+    })
   }
 
   readonly property bool opened: panelLoader.item ? panelLoader.item.opened : false
@@ -275,9 +300,70 @@ BarWidget {
     onPressed: function(mouseButton) {
       if (mouseButton === Qt.RightButton) {
         root.saveSettings({ enabled: !root.config.enabled, snoozeUntil: 0 })
+      } else if (mouseButton === Qt.MiddleButton) {
+        if (root.currentPhase === "snoozed") {
+          root.saveSettings({ enabled: true, snoozeUntil: 0 })
+        } else {
+          root.snoozeFor(60)
+        }
       } else {
         root.togglePanel()
       }
+    }
+
+    WheelHandler {
+      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+      onWheel: function(event) {
+        if (event.angleDelta.y > 0) root.nudgeTemperature(200)
+        else if (event.angleDelta.y < 0) root.nudgeTemperature(-200)
+      }
+    }
+  }
+
+  ShellIpc {
+    target: "jishan.amber"
+
+    function toggle(): void {
+      root.saveSettings({ enabled: !root.config.enabled, snoozeUntil: 0 })
+    }
+
+    function pause(): void {
+      root.saveSettings({ enabled: false, snoozeUntil: 0 })
+    }
+
+    function resume(): void {
+      root.saveSettings({ enabled: true, snoozeUntil: 0 })
+    }
+
+    function snooze(minutes: string): void {
+      root.snoozeFor(minutes)
+    }
+
+    function schedule(): void {
+      root.saveSettings({ enabled: true, auto: true, snoozeUntil: 0 })
+    }
+
+    function setTemp(kelvin: string): void {
+      var k = Number(kelvin)
+      if (!isFinite(k)) return
+      var clamped = Math.max(Model.MIN_TEMPERATURE, Math.min(Model.MAX_TEMPERATURE, Math.round(k / 50) * 50))
+      root.saveSettings({ enabled: true, auto: false, snoozeUntil: 0, manualTemperature: clamped })
+    }
+
+    function nudge(delta: string): void {
+      root.nudgeTemperature(delta)
+    }
+
+    function status(): string {
+      var summary = Model.daySummary(new Date(), root.config)
+      return JSON.stringify({
+        enabled: root.config.enabled,
+        auto: root.config.auto,
+        scheduleType: root.config.scheduleType,
+        phase: summary.phase,
+        temperature: root.currentTemperature,
+        snoozeMinutes: summary.snoozeMinutes
+      })
     }
   }
 

@@ -59,6 +59,12 @@ Column {
   readonly property var liveConfig: ({
     enabled: config.enabled,
     auto: config.auto,
+    scheduleType: config.scheduleType,
+    customStartMinutes: config.customStartMinutes,
+    customEndMinutes: config.customEndMinutes,
+    bedtimeEnabled: config.bedtimeEnabled,
+    bedtimeMinutes: config.bedtimeMinutes,
+    bedtimeTemperature: bedtimeSlider.dragging ? bedtimeSlider.liveValue : config.bedtimeTemperature,
     city: config.city,
     latitude: config.latitude,
     longitude: config.longitude,
@@ -80,6 +86,17 @@ Column {
     if (h > 0 && m > 0) return h + "h " + m + "m"
     if (h > 0) return h + "h"
     return m + "m"
+  }
+
+  function formatMinutesClock(mins) {
+    var wrapped = ((Math.round(mins) % 1440) + 1440) % 1440
+    var h = Math.floor(wrapped / 60)
+    var m = wrapped % 60
+    return (h < 10 ? "0" : "") + h + ":" + (m < 10 ? "0" : "") + m
+  }
+
+  function stepMinutes(current, delta) {
+    return ((Math.round(current) + delta) % 1440 + 1440) % 1440
   }
 
   function stopPreview() {
@@ -736,6 +753,242 @@ Column {
         anchors.margins: Style.space(14)
         spacing: Style.space(12)
 
+        // Schedule source switcher: Solar vs Custom fixed hours
+        Item {
+          width: parent.width
+          height: Style.space(26)
+
+          Text {
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: strings.t("settings.scheduleType", "Timing")
+            color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.78)
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+          }
+
+          Row {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Style.space(5)
+
+            Repeater {
+              model: [
+                { id: "solar", key: "settings.scheduleSolar", fallback: "Solar" },
+                { id: "custom", key: "settings.scheduleCustom", fallback: "Custom" }
+              ]
+
+              Rectangle {
+                required property var modelData
+                readonly property bool selected: root.config.scheduleType === modelData.id
+                height: Style.space(24)
+                width: schedChipTxt.implicitWidth + Style.space(16)
+                radius: Math.max(Style.cornerRadius, Style.space(5))
+                color: selected
+                  ? Qt.rgba(0.96, 0.62, 0.14, 0.22)
+                  : (schedChipMouse.containsMouse
+                      ? Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.10)
+                      : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.04))
+                border.width: 1
+                border.color: selected
+                  ? Qt.rgba(0.96, 0.62, 0.14, 0.60)
+                  : Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
+
+                Behavior on color { ColorAnimation { duration: Style.duration(120) } }
+
+                Text {
+                  id: schedChipTxt
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: strings.t(modelData.key, modelData.fallback)
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: selected
+                }
+
+                MouseArea {
+                  id: schedChipMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: if (!selected) root.updateSetting({ scheduleType: modelData.id })
+                }
+              }
+            }
+          }
+        }
+
+        // Custom fixed hours steppers (visible in Custom mode)
+        Row {
+          visible: root.config.scheduleType === "custom"
+          width: parent.width
+          spacing: Style.space(8)
+
+          // Day starts (customEndMinutes)
+          Column {
+            width: (parent.width - parent.spacing) / 2
+            spacing: Style.space(4)
+
+            Text {
+              textFormat: Text.PlainText
+              text: strings.t("settings.customDayStarts", "Day starts")
+              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.72)
+              font.family: root.fontFamily
+              font.pixelSize: Math.max(10, Style.font.caption - 1)
+            }
+
+            Rectangle {
+              width: parent.width
+              height: Style.space(26)
+              radius: Math.max(Style.cornerRadius, Style.space(5))
+              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.05)
+              border.width: 1
+              border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
+
+              Rectangle {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: Style.space(26)
+                radius: parent.radius
+                color: dayMinusMouse.containsMouse ? Qt.rgba(0.96, 0.62, 0.14, 0.18) : "transparent"
+                Text {
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: "−"
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                }
+                MouseArea {
+                  id: dayMinusMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.updateSetting({ customEndMinutes: root.stepMinutes(root.config.customEndMinutes, -15) })
+                }
+              }
+
+              Text {
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: root.formatMinutesClock(root.config.customEndMinutes)
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+              }
+
+              Rectangle {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: Style.space(26)
+                radius: parent.radius
+                color: dayPlusMouse.containsMouse ? Qt.rgba(0.96, 0.62, 0.14, 0.18) : "transparent"
+                Text {
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: "+"
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                }
+                MouseArea {
+                  id: dayPlusMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.updateSetting({ customEndMinutes: root.stepMinutes(root.config.customEndMinutes, 15) })
+                }
+              }
+            }
+          }
+
+          // Night starts (customStartMinutes)
+          Column {
+            width: (parent.width - parent.spacing) / 2
+            spacing: Style.space(4)
+
+            Text {
+              textFormat: Text.PlainText
+              text: strings.t("settings.customNightStarts", "Night starts")
+              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.72)
+              font.family: root.fontFamily
+              font.pixelSize: Math.max(10, Style.font.caption - 1)
+            }
+
+            Rectangle {
+              width: parent.width
+              height: Style.space(26)
+              radius: Math.max(Style.cornerRadius, Style.space(5))
+              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.05)
+              border.width: 1
+              border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
+
+              Rectangle {
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: Style.space(26)
+                radius: parent.radius
+                color: nightMinusMouse.containsMouse ? Qt.rgba(0.96, 0.62, 0.14, 0.18) : "transparent"
+                Text {
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: "−"
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                }
+                MouseArea {
+                  id: nightMinusMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.updateSetting({ customStartMinutes: root.stepMinutes(root.config.customStartMinutes, -15) })
+                }
+              }
+
+              Text {
+                anchors.centerIn: parent
+                textFormat: Text.PlainText
+                text: root.formatMinutesClock(root.config.customStartMinutes)
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+              }
+
+              Rectangle {
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: Style.space(26)
+                radius: parent.radius
+                color: nightPlusMouse.containsMouse ? Qt.rgba(0.96, 0.62, 0.14, 0.18) : "transparent"
+                Text {
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: "+"
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.body
+                }
+                MouseArea {
+                  id: nightPlusMouse
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: root.updateSetting({ customStartMinutes: root.stepMinutes(root.config.customStartMinutes, 15) })
+                }
+              }
+            }
+          }
+        }
+
         // Day temp slider
         Column {
           width: parent.width
@@ -803,7 +1056,9 @@ Column {
               id: nightLabelTxt
               anchors.left: parent.left
               textFormat: Text.PlainText
-              text: strings.t("settings.nightTemperature", "Nighttime")
+              text: root.config.bedtimeEnabled
+                ? strings.t("settings.eveningTemperature", "Evening")
+                : strings.t("settings.nightTemperature", "Nighttime")
               color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.78)
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
@@ -842,6 +1097,156 @@ Column {
             }
             onDraggingChanged: {
               if (!dragging) root.previewTemperatureChanged(0)
+            }
+          }
+        }
+
+        // Optional 3rd stage: Bedtime deep amber
+        Column {
+          width: parent.width
+          spacing: Style.space(6)
+
+          Item {
+            width: parent.width
+            height: Math.max(bedtimeLabelTxt.implicitHeight, bedtimeSwitch.implicitHeight)
+
+            Text {
+              id: bedtimeLabelTxt
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              textFormat: Text.PlainText
+              text: strings.t("settings.bedtime", "Bedtime")
+              color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.78)
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+            }
+
+            ToggleSwitch {
+              id: bedtimeSwitch
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              checked: root.config.bedtimeEnabled
+              foreground: root.foreground
+              accent: "#f59e0b"
+              onToggled: root.updateSetting({ bedtimeEnabled: !root.config.bedtimeEnabled })
+            }
+          }
+
+          Column {
+            visible: root.config.bedtimeEnabled
+            width: parent.width
+            spacing: Style.space(4)
+
+            Item {
+              width: parent.width
+              height: Style.space(24)
+
+              // Bedtime start time stepper
+              Rectangle {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(102)
+                height: Style.space(24)
+                radius: Math.max(Style.cornerRadius, Style.space(5))
+                color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.05)
+                border.width: 1
+                border.color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.14)
+
+                Rectangle {
+                  anchors.left: parent.left
+                  anchors.top: parent.top
+                  anchors.bottom: parent.bottom
+                  width: Style.space(24)
+                  radius: parent.radius
+                  color: bedMinusMouse.containsMouse ? Qt.rgba(0.96, 0.62, 0.14, 0.18) : "transparent"
+                  Text {
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: "−"
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                  }
+                  MouseArea {
+                    id: bedMinusMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.updateSetting({ bedtimeMinutes: root.stepMinutes(root.config.bedtimeMinutes, -15) })
+                  }
+                }
+
+                Text {
+                  anchors.centerIn: parent
+                  textFormat: Text.PlainText
+                  text: root.formatMinutesClock(root.config.bedtimeMinutes)
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                }
+
+                Rectangle {
+                  anchors.right: parent.right
+                  anchors.top: parent.top
+                  anchors.bottom: parent.bottom
+                  width: Style.space(24)
+                  radius: parent.radius
+                  color: bedPlusMouse.containsMouse ? Qt.rgba(0.96, 0.62, 0.14, 0.18) : "transparent"
+                  Text {
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText
+                    text: "+"
+                    color: root.foreground
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                  }
+                  MouseArea {
+                    id: bedPlusMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.updateSetting({ bedtimeMinutes: root.stepMinutes(root.config.bedtimeMinutes, 15) })
+                  }
+                }
+              }
+
+              Row {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(2)
+                Text {
+                  textFormat: Text.PlainText
+                  text: Commons.I18n.formatNumber(bedtimeSlider.liveValue)
+                  color: root.foreground
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  font.bold: true
+                }
+                Text {
+                  textFormat: Text.PlainText
+                  text: "K"
+                  color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.55)
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                }
+              }
+            }
+
+            KelvinSlider {
+              id: bedtimeSlider
+              width: parent.width
+              value: root.config.bedtimeTemperature
+              foreground: root.foreground
+              background: root.background
+              onMoved: function(kelvin) { root.previewTemperatureChanged(kelvin) }
+              onReleased: function(kelvin) {
+                root.previewTemperatureChanged(0)
+                root.updateSetting({ bedtimeTemperature: kelvin })
+              }
+              onDraggingChanged: {
+                if (!dragging) root.previewTemperatureChanged(0)
+              }
             }
           }
         }
@@ -895,6 +1300,12 @@ Column {
         // Reset defaults row
         Item {
           readonly property bool isDefault:
+            root.config.scheduleType === "solar" &&
+            root.config.customStartMinutes === Model.DEFAULT_CUSTOM_START_MINUTES &&
+            root.config.customEndMinutes === Model.DEFAULT_CUSTOM_END_MINUTES &&
+            !root.config.bedtimeEnabled &&
+            root.config.bedtimeMinutes === Model.DEFAULT_BEDTIME_MINUTES &&
+            root.config.bedtimeTemperature === Model.BEDTIME_TEMPERATURE &&
             root.config.dayTemperature === Model.DAY_TEMPERATURE &&
             root.config.nightTemperature === Model.NIGHT_TEMPERATURE &&
             root.config.fadeMinutes === 45
@@ -913,6 +1324,12 @@ Column {
             fontFamily: root.fontFamily
             fontSize: Style.font.caption
             onClicked: root.updateSetting({
+              scheduleType: "solar",
+              customStartMinutes: Model.DEFAULT_CUSTOM_START_MINUTES,
+              customEndMinutes: Model.DEFAULT_CUSTOM_END_MINUTES,
+              bedtimeEnabled: false,
+              bedtimeMinutes: Model.DEFAULT_BEDTIME_MINUTES,
+              bedtimeTemperature: Model.BEDTIME_TEMPERATURE,
               dayTemperature: Model.DAY_TEMPERATURE,
               nightTemperature: Model.NIGHT_TEMPERATURE,
               fadeMinutes: 45
@@ -924,11 +1341,13 @@ Column {
   }
 
   PanelSeparator {
+    visible: !(root.config.auto && root.config.scheduleType === "custom")
     foreground: root.foreground
   }
 
   // ── 5. Compact Location Bar & Expandable Search Drawer ──────────────────
   Column {
+    visible: !(root.config.auto && root.config.scheduleType === "custom")
     width: parent.width
     spacing: Style.space(8)
 

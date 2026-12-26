@@ -10,9 +10,10 @@ Amber is an Omarchy shell plugin that automatically warms your display color tem
 - **Interactive live preview:** Hover or drag along the curve—or press **24h**—to preview temperature changes live on your display and restore automatically when done. Dragging any Kelvin slider also previews warmth in real time.
 - **Quick Snooze:** Temporarily restore normal display colors for `30m`, `1h`, or `2h` with automatic resume (or cancel early with **Resume**).
 - **Manual warmth mode:** Tactile blackbody Kelvin spectrum slider (`1000 K – 6500 K`), precision `−`/`+` steppers, and one-click presets (**Candle**, **Ember**, **Warm**, **Daylight**).
-- **Schedule tuning:** Customize daytime temperature, nighttime temperature, and transition duration with one-click **Reset defaults**.
+- **Schedule tuning:** Switch between **Solar** sunrise/sunset and **Custom** fixed hours (no location needed), enable an optional **3-stage Bedtime** deep-amber schedule (Day → Evening → Bedtime), and customize temperatures and transition duration with one-click **Reset defaults**.
 - **Offline scheduling:** Calculates sunrise, sunset, and polar day/night fallbacks on-device from local coordinates.
-- **Bar quick toggle:** Left-click the Amber stone icon to open the panel; right-click to quickly pause or resume.
+- **Bar quick controls:** Left-click the Amber stone icon to open the panel, right-click to pause or resume, middle-click to snooze 1h (or resume), and scroll to nudge warmth ±200 K.
+- **IPC & Hyprland keybinds:** Control Amber directly from scripts or `hyprland.conf` via `omarchy-shell jishan.amber <command>`.
 
 ## Requirements
 
@@ -51,6 +52,21 @@ If display warmth was active before removing Amber, reset `hyprsunset` to neutra
 
 ```sh
 hyprctl hyprsunset identity
+```
+
+## Keybinds & IPC
+
+Control Amber from the terminal or bind shortcuts in `~/.config/hypr/bindings.conf`:
+
+```sh
+omarchy-shell shell toggle jishan.amber    # Open/close the Amber panel
+omarchy-shell jishan.amber toggle          # Pause / resume Amber
+omarchy-shell jishan.amber snooze 60       # Snooze for 60 minutes
+omarchy-shell jishan.amber resume          # Resume from pause or snooze
+omarchy-shell jishan.amber schedule        # Return to automatic schedule
+omarchy-shell jishan.amber setTemp 3500    # Switch to manual 3500 K
+omarchy-shell jishan.amber nudge -200      # Warm display by 200 K
+omarchy-shell jishan.amber status          # Print current JSON status
 ```
 
 ## Notes

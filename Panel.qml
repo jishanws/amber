@@ -49,7 +49,7 @@ Item {
     root.currentDate = new Date()
     root.opened = true
     root.tuneExpanded = false
-    root.locationExpanded = (root.config.auto && root.config.latitude === null)
+    root.locationExpanded = (root.config.auto && root.config.scheduleType !== "custom" && root.config.latitude === null)
     root.manualCoordinatesExpanded = false
     root.cityResults = []
     root.citySearchStatusKey = ""

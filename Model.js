@@ -2,8 +2,12 @@
 
 var DAY_TEMPERATURE = 6500
 var NIGHT_TEMPERATURE = 3500
+var BEDTIME_TEMPERATURE = 2400
 var MIN_TEMPERATURE = 1000
 var MAX_TEMPERATURE = 6500
+var DEFAULT_CUSTOM_START_MINUTES = 21 * 60
+var DEFAULT_CUSTOM_END_MINUTES = 7 * 60
+var DEFAULT_BEDTIME_MINUTES = 22 * 60 + 30
 var MAX_CITY_QUERY_LENGTH = 100
 var MAX_GEOCODE_RESPONSE_LENGTH = 65536
 var MAX_IP_LOCATION_RESPONSE_LENGTH = 16384
@@ -35,10 +39,17 @@ function normalizeSettings(settings) {
   var longitude = finiteNumber(source.longitude)
   var validLocation = latitude !== null && longitude !== null &&
     latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180
+  var scheduleType = source.scheduleType === "custom" ? "custom" : "solar"
 
   return {
     enabled: source.enabled !== false,
     auto: source.auto !== false,
+    scheduleType: scheduleType,
+    customStartMinutes: boundedInteger(source.customStartMinutes, DEFAULT_CUSTOM_START_MINUTES, 0, 1439),
+    customEndMinutes: boundedInteger(source.customEndMinutes, DEFAULT_CUSTOM_END_MINUTES, 0, 1439),
+    bedtimeEnabled: source.bedtimeEnabled === true,
+    bedtimeMinutes: boundedInteger(source.bedtimeMinutes, DEFAULT_BEDTIME_MINUTES, 0, 1439),
+    bedtimeTemperature: boundedInteger(source.bedtimeTemperature, BEDTIME_TEMPERATURE, MIN_TEMPERATURE, MAX_TEMPERATURE),
     city: safeText(source.city, 160),
     latitude: validLocation ? latitude : null,
     longitude: validLocation ? longitude : null,
@@ -230,21 +241,88 @@ function localDateOffset(date, offset) {
   return result
 }
 
+function localTimeAtMinutes(localDate, minutes) {
+  var h = Math.floor(minutes / 60)
+  var m = minutes % 60
+  return new Date(localDate.getFullYear(), localDate.getMonth(), localDate.getDate(), h, m, 0, 0)
+}
+
+function hasScheduleConfig(config) {
+  if (config.scheduleType === "custom") return true
+  return isValidLocation(config.latitude, config.longitude)
+}
+
+function collectScheduleEvents(date, config) {
+  var baseEvents = []
+  var offset, localDate
+
+  if (config.scheduleType === "custom") {
+    if (config.customStartMinutes === config.customEndMinutes) return []
+    for (offset = -2; offset <= 2; offset++) {
+      localDate = localDateOffset(date, offset)
+      var dayStart = localTimeAtMinutes(localDate, config.customEndMinutes)
+      var nightStart = localTimeAtMinutes(localDate, config.customStartMinutes)
+      baseEvents.push({ time: dayStart.getTime(), date: dayStart, kind: "sunrise", target: config.dayTemperature })
+      baseEvents.push({ time: nightStart.getTime(), date: nightStart, kind: "sunset", target: config.nightTemperature })
+    }
+  } else {
+    if (!isValidLocation(config.latitude, config.longitude)) return []
+    for (offset = -2; offset <= 2; offset++) {
+      localDate = localDateOffset(date, offset)
+      var sunrise = solarEvent(localDate, config.latitude, config.longitude, true)
+      var sunset = solarEvent(localDate, config.latitude, config.longitude, false)
+      if (sunrise) baseEvents.push({ time: sunrise.getTime(), date: sunrise, kind: "sunrise", target: config.dayTemperature })
+      if (sunset) baseEvents.push({ time: sunset.getTime(), date: sunset, kind: "sunset", target: config.nightTemperature })
+    }
+  }
+
+  baseEvents.sort(function(a, b) { return a.time - b.time })
+
+  if (!config.bedtimeEnabled || baseEvents.length === 0) return baseEvents
+
+  // Insert bedtime events only when they fall within a night period (after sunset, before next sunrise)
+  var merged = baseEvents.slice()
+  for (offset = -2; offset <= 2; offset++) {
+    localDate = localDateOffset(date, offset)
+    var bedDate = localTimeAtMinutes(localDate, config.bedtimeMinutes)
+    var bedMs = bedDate.getTime()
+    var prevBase = null
+    for (var i = 0; i < baseEvents.length; i++) {
+      if (baseEvents[i].time <= bedMs) prevBase = baseEvents[i]
+      else break
+    }
+    if (prevBase && prevBase.kind === "sunset" && bedMs > prevBase.time) {
+      merged.push({ time: bedMs, date: bedDate, kind: "bedtime", target: config.bedtimeTemperature })
+    }
+  }
+
+  merged.sort(function(a, b) { return a.time - b.time })
+  return merged
+}
+
+function customElevationAt(date, config) {
+  if (config.customStartMinutes === config.customEndMinutes) return 30
+  var nowMin = date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60
+  var endMin = config.customEndMinutes
+  var startMin = config.customStartMinutes
+  var daySpan = (startMin - endMin + 1440) % 1440
+  var nightSpan = 1440 - daySpan
+  var sinceDay = (nowMin - endMin + 1440) % 1440
+  if (sinceDay < daySpan) {
+    var dayFrac = sinceDay / Math.max(1, daySpan)
+    return Math.sin(dayFrac * Math.PI) * 45
+  }
+  var nightFrac = (sinceDay - daySpan) / Math.max(1, nightSpan)
+  return -Math.sin(nightFrac * Math.PI) * 35
+}
+
 function temperatureAt(date, settings) {
   var config = normalizeSettings(settings)
-  if (!isValidLocation(config.latitude, config.longitude)) return null
+  if (!hasScheduleConfig(config)) return null
 
-  var events = []
-  for (var offset = -2; offset <= 2; offset++) {
-    var localDate = localDateOffset(date, offset)
-    var sunrise = solarEvent(localDate, config.latitude, config.longitude, true)
-    var sunset = solarEvent(localDate, config.latitude, config.longitude, false)
-    if (sunrise) events.push({ time: sunrise.getTime(), kind: "sunrise" })
-    if (sunset) events.push({ time: sunset.getTime(), kind: "sunset" })
-  }
-  events.sort(function(a, b) { return a.time - b.time })
-
+  var events = collectScheduleEvents(date, config)
   if (events.length === 0) {
+    if (config.scheduleType === "custom") return config.dayTemperature
     var noon = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12)
     return solarElevation(noon, config.latitude, config.longitude) > 0
       ? config.dayTemperature
@@ -262,19 +340,26 @@ function temperatureAt(date, settings) {
   var fadeMilliseconds = config.fadeMinutes * 60000
   for (var j = 0; j < events.length; j++) {
     var event = events[j]
-    if (fadeMilliseconds > 0 &&
-      now >= event.time - fadeMilliseconds / 2 &&
-      now <= event.time + fadeMilliseconds / 2) {
-      var progress = (now - (event.time - fadeMilliseconds / 2)) / fadeMilliseconds
-      var fromTemperature = event.kind === "sunrise" ? config.nightTemperature : config.dayTemperature
-      var toTemperature = event.kind === "sunrise" ? config.dayTemperature : config.nightTemperature
+    if (fadeMilliseconds <= 0) continue
+
+    var halfFade = fadeMilliseconds / 2
+    if (j > 0) halfFade = Math.min(halfFade, (event.time - events[j - 1].time) / 2)
+    if (j < events.length - 1) halfFade = Math.min(halfFade, (events[j + 1].time - event.time) / 2)
+
+    if (halfFade > 0 && now >= event.time - halfFade && now <= event.time + halfFade) {
+      var progress = (now - (event.time - halfFade)) / (halfFade * 2)
+      var fromTemperature = j > 0
+        ? events[j - 1].target
+        : (event.kind === "sunrise" ? config.nightTemperature : config.dayTemperature)
+      var toTemperature = event.target
       return Math.round(fromTemperature + (toTemperature - fromTemperature) * progress)
     }
   }
 
-  if (previous) return previous.kind === "sunrise" ? config.dayTemperature : config.nightTemperature
+  if (previous) return previous.target
   if (next) return next.kind === "sunrise" ? config.nightTemperature : config.dayTemperature
 
+  if (config.scheduleType === "custom") return config.dayTemperature
   var localNoon = new Date(date.getFullYear(), date.getMonth(), date.getDate(), 12)
   return solarElevation(localNoon, config.latitude, config.longitude) > 0
     ? config.dayTemperature
@@ -359,18 +444,24 @@ function daySummary(date, settings) {
   var dayStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate())
   var nowMinutes = clamp(minutesSinceMidnight(targetDate, dayStart), 0, 1440)
   var hasLocation = isValidLocation(config.latitude, config.longitude)
+  var hasSchedule = hasScheduleConfig(config)
 
   var sunriseDate = null
   var sunsetDate = null
+  var bedtimeDate = null
   var sunriseMinutes = null
   var sunsetMinutes = null
+  var bedtimeMinutes = null
   var nextEvent = null
   var elevation = null
   var activeTransition = null
+  var previousEvent = null
 
-  if (hasLocation) {
-    elevation = solarElevation(targetDate, config.latitude, config.longitude)
-    var events = collectSolarEvents(targetDate, config.latitude, config.longitude)
+  if (hasSchedule) {
+    elevation = config.scheduleType === "custom"
+      ? customElevationAt(targetDate, config)
+      : solarElevation(targetDate, config.latitude, config.longitude)
+    var events = collectScheduleEvents(targetDate, config)
     var dayStartMs = dayStart.getTime()
     var dayEndMs = dayStartMs + 86400000
     var nowMs = targetDate.getTime()
@@ -378,6 +469,7 @@ function daySummary(date, settings) {
 
     for (var i = 0; i < events.length; i++) {
       var ev = events[i]
+      if (ev.time <= nowMs) previousEvent = ev
       if (ev.time >= dayStartMs && ev.time < dayEndMs) {
         if (ev.kind === "sunrise" && !sunriseDate) {
           sunriseDate = ev.date
@@ -385,6 +477,9 @@ function daySummary(date, settings) {
         } else if (ev.kind === "sunset" && !sunsetDate) {
           sunsetDate = ev.date
           sunsetMinutes = clamp((ev.time - dayStartMs) / 60000, 0, 1440)
+        } else if (ev.kind === "bedtime" && !bedtimeDate) {
+          bedtimeDate = ev.date
+          bedtimeMinutes = clamp((ev.time - dayStartMs) / 60000, 0, 1440)
         }
       }
       if (!nextEvent && ev.time > nowMs) {
@@ -394,8 +489,13 @@ function daySummary(date, settings) {
           minutesUntil: Math.max(1, Math.round((ev.time - nowMs) / 60000))
         }
       }
-      if (fadeMs > 0 && nowMs >= ev.time - fadeMs / 2 && nowMs <= ev.time + fadeMs / 2) {
-        activeTransition = ev.kind
+      if (fadeMs > 0) {
+        var halfFade = fadeMs / 2
+        if (i > 0) halfFade = Math.min(halfFade, (ev.time - events[i - 1].time) / 2)
+        if (i < events.length - 1) halfFade = Math.min(halfFade, (events[i + 1].time - ev.time) / 2)
+        if (halfFade > 0 && nowMs >= ev.time - halfFade && nowMs <= ev.time + halfFade) {
+          activeTransition = ev.kind
+        }
       }
     }
   }
@@ -413,7 +513,7 @@ function daySummary(date, settings) {
   } else if (!config.auto) {
     phase = "manual"
     temperature = config.manualTemperature
-  } else if (!hasLocation) {
+  } else if (!hasSchedule) {
     phase = "locationNeeded"
     temperature = 0
   } else {
@@ -422,7 +522,9 @@ function daySummary(date, settings) {
       phase = "sunrise"
     } else if (activeTransition === "sunset") {
       phase = "sunset"
-    } else if (!sunriseDate && !sunsetDate) {
+    } else if (activeTransition === "bedtime" || (previousEvent && previousEvent.kind === "bedtime")) {
+      phase = "bedtime"
+    } else if (config.scheduleType === "solar" && !sunriseDate && !sunsetDate) {
       phase = (elevation !== null && elevation > 0) ? "polarDay" : "polarNight"
     } else if (elevation !== null && elevation > 0) {
       phase = "day"
@@ -436,14 +538,17 @@ function daySummary(date, settings) {
     progress: nowMinutes / 1440,
     sunrise: sunriseDate,
     sunset: sunsetDate,
+    bedtime: bedtimeDate,
     sunriseMinutes: sunriseMinutes,
     sunsetMinutes: sunsetMinutes,
+    bedtimeMinutes: bedtimeMinutes,
     nextEvent: nextEvent,
     elevation: elevation,
     temperature: temperature,
     phase: phase,
     snoozeMinutes: snoozeMinutes,
     hasLocation: hasLocation,
+    hasSchedule: hasSchedule,
     rgb: kelvinToRgb(temperature > 0 ? temperature : (config.auto ? config.dayTemperature : config.manualTemperature))
   }
 }
@@ -454,6 +559,7 @@ function dayCurveSamples(date, settings, sampleCount) {
   var count = Math.max(12, Math.min(288, Math.round(sampleCount || 97)))
   var dayStart = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate())
   var hasLocation = isValidLocation(config.latitude, config.longitude)
+  var hasSchedule = hasScheduleConfig(config)
   var samples = []
 
   for (var i = 0; i < count; i++) {
@@ -466,9 +572,11 @@ function dayCurveSamples(date, settings, sampleCount) {
     if (!config.auto) {
       temp = config.manualTemperature
       elevation = hasLocation ? solarElevation(sampleDate, config.latitude, config.longitude) : 0
-    } else if (hasLocation) {
+    } else if (hasSchedule) {
       temp = temperatureAt(sampleDate, config)
-      elevation = solarElevation(sampleDate, config.latitude, config.longitude)
+      elevation = config.scheduleType === "custom"
+        ? customElevationAt(sampleDate, config)
+        : solarElevation(sampleDate, config.latitude, config.longitude)
     } else {
       // Gentle illustrative curve when no location is set yet (06:00 sunrise, 18:00 sunset)
       var angle = (progress - 0.25) * 2 * Math.PI
@@ -492,9 +600,14 @@ if (typeof module !== "undefined") {
   module.exports = {
     DAY_TEMPERATURE: DAY_TEMPERATURE,
     NIGHT_TEMPERATURE: NIGHT_TEMPERATURE,
+    BEDTIME_TEMPERATURE: BEDTIME_TEMPERATURE,
     MIN_TEMPERATURE: MIN_TEMPERATURE,
     MAX_TEMPERATURE: MAX_TEMPERATURE,
+    DEFAULT_CUSTOM_START_MINUTES: DEFAULT_CUSTOM_START_MINUTES,
+    DEFAULT_CUSTOM_END_MINUTES: DEFAULT_CUSTOM_END_MINUTES,
+    DEFAULT_BEDTIME_MINUTES: DEFAULT_BEDTIME_MINUTES,
     normalizeSettings: normalizeSettings,
+    hasScheduleConfig: hasScheduleConfig,
     isValidCityQuery: isValidCityQuery,
     isValidLocation: isValidLocation,
     parseGeocodingResults: parseGeocodingResults,
